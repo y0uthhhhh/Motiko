@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Локальная касса — Кофе классика</title>
+<style>
+  :root{font-family:system-ui,Segoe UI,Roboto,Arial;--accent:#0b76ff}
+  body{margin:0;padding:16px;background:#f5f7fb;color:#111}
+  .container{max-width:980px;margin:0 auto;display:grid;grid-template-columns:1fr 360px;gap:16px}
+  .panel{background:#fff;border-radius:8px;padding:12px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .categories{display:flex;gap:8px;flex-wrap:wrap}
+  .cat-btn{flex:1 1 120px;padding:10px;border-radius:6px;border:1px solid #e3e7ee;background:linear-gradient(#fff,#fbfdff);cursor:pointer;text-align:center;font-weight:600}
+  .cat-btn.active{border-color:var(--accent);box-shadow:0 0 0 3px rgba(11,118,255,.08)}
+  .subheader{margin-top:12px;font-weight:700}
+  .items{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:12px}
+  .item{padding:10px;border-radius:8px;border:1px solid #eee;background:#fff;display:flex;flex-direction:column;gap:8px}
+  .item .name{font-weight:700;font-size:1rem}
+  .price{color:#666;font-size:0.95rem}
+  .sizes{display:flex;gap:6px;flex-wrap:wrap}
+  .size-btn{padding:6px 8px;border-radius:6px;border:1px solid #e6e9ef;background:#fafbfd;cursor:pointer;font-weight:700}
+  .size-btn.active{background:var(--accent);color:#fff;border-color:transparent}
+  .add-btn{margin-top:6px;padding:8px;border-radius:6px;border:0;background:#0bbf66;color:#fff;cursor:pointer;font-weight:700}
+  .cart-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+  .cart-list{max-height:420px;overflow:auto}
+  .cart-row{display:flex;justify-content:space-between;gap:8px;padding:8px;border-radius:6px;border:1px solid #f0f0f0;margin-bottom:8px;background:#fff}
+  .cart-row small{color:#666}
+  .qty{display:flex;gap:6px;align-items:center}
+  .qty button{padding:4px 8px;border-radius:4px;border:1px solid #ddd;background:#fafafa;cursor:pointer}
+  .total{font-size:1.25rem;font-weight:700;text-align:right;margin-top:12px}
+  .controls{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .btn{padding:8px 12px;border-radius:6px;border:0;cursor:pointer;background:var(--accent);color:#fff;font-weight:600}
+  .btn.secondary{background:#f3f4f6;color:#111}
+  .small{font-size:0.9rem;color:#666}
+
+  .modal-overlay{
+    position:fixed;top:0;left:0;right:0;bottom:0;
+    background:rgba(0,0,0,0.45);
+    display:flex;align-items:center;justify-content:center;
+    z-index:1000;
+  }
+  .modal{
+    background:#fff;border-radius:12px;padding:24px;
+    min-width:300px;max-width:420px;width:90%;
+    box-shadow:0 12px 32px rgba(0,0,0,0.2);
+    max-height:80vh;overflow-y:auto;
+  }
+  .modal h3{margin:0 0 16px}
+  .modal label{
+    display:flex;align-items:center;gap:12px;
+    padding:10px 0;border-bottom:1px solid #f0f0f0;
+    cursor:pointer;font-size:1rem;
+  }
+  .modal label:last-of-type{border-bottom:0}
+  .modal input[type="checkbox"]{width:20px;height:20px;accent-color:var(--accent)}
+  .modal .addon-price{margin-left:auto;color:#666;font-weight:600}
+  .modal .modal-actions{display:flex;gap:8px;margin-top:18px;justify-content:flex-end}
+  .modal .modal-actions button{padding:10px 20px;border-radius:8px;border:0;cursor:pointer;font-weight:700}
+  .modal .btn-confirm{background:#0bbf66;color:#fff}
+  .modal .btn-skip{background:#f3f4f6;color:#111}
+
+  /* История */
+  .history-toggle{cursor:pointer;color:var(--accent);font-weight:600;margin-top:12px;display:inline-block}
+  .history-list{max-height:300px;overflow:auto;margin-top:8px}
+  .history-item{padding:8px;border-radius:6px;border:1px solid #f0f0f0;margin-bottom:8px;background:#fafbfd}
+  .history-item .order-num{font-weight:700}
+  .history-item .order-time{font-size:0.8rem;color:#888}
+  .history-item .order-items{font-size:0.85rem;margin-top:4px}
+  .history-item .order-total{font-weight:700;margin-top:4px}
+
+  @media(max-width:880px){.container{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="panel" id="left">
+    <h2>Категории</h2>
+    <div class="categories" id="categories"></div>
+    <div class="subheader" id="subheader"></div>
+    <div class="items" id="items"></div>
+  </div>
+
+  <div class="panel" id="right">
+    <div class="cart-header">
+      <h3>Корзина</h3>
+      <div class="small" id="cart-count">0 позиций</div>
+    </div>
+    <div class="cart-list" id="cart-list"></div>
+    <div class="total" id="total">Итого: 0.00</div>
+    <div class="controls">
+      <button class="btn" id="done-btn">Готово</button>
+      <button class="btn" id="clear-cart">Очистить</button>
+      <button class="btn secondary" id="save-json">Сохранить JSON</button>
+      <button class="btn secondary" id="load-json">Загрузить JSON</button>
+      <input type="file" id="file-input" style="display:none" accept="application/json" />
+    </div>
+    <div style="margin-top:8px" class="small">Данные хранятся в localStorage браузера.</div>
+    
+    <div class="history-toggle" id="history-toggle">📋 История заказов ▾</div>
+    <div class="history-list" id="history-list" style="display:none"></div>
+  </div>
+</div>
+
+<script>
+/* ---- DATA ---- */
+const DATA = {
+  categories: [
+    { id: 'cat1', name: 'Кофе' },
+    { id: 'cat2', name: 'Еда' },
+    { id: 'cat3', name: 'Десерты' },
+    { id: 'cat4', name: 'Бабл чай' },
+    { id: 'cat5', name: 'Бабл-лимонад' },
+    { id: 'cat6', name: 'Бабл-молочный чай' },
+    { id: 'cat7', name: 'Бабл-матча' },
+    { id: 'cat8', name: 'Гонконгские вафли' },
+    { id: 'cat9', name: 'Молочные коктейли' },
+  ],
+  items: [
+    /* Кофе классика */
+    { id: 'c1', cat:'cat1', sub:'Кофе классика', name:'Эспрессо', sizes:{ s:100 } },
+    { id: 'c2', cat:'cat1', sub:'Кофе классика', name:'Американо', sizes:{ s:120, m:140 } },
+    { id: 'c3', cat:'cat1', sub:'Кофе классика', name:'Капучино', sizes:{ s:180, m:200 } },
+    { id: 'c4', cat:'cat1', sub:'Кофе классика', name:'Латте', sizes:{ s:180, m:200 } },
+    { id: 'c5', cat:'cat1', sub:'Кофе классика', name:'Раф', sizes:{ s:240, m:290 } },
+    { id: 'c6', cat:'cat1', sub:'Кофе классика', name:'Флэт уайт', sizes:{ m:200 } },
+    /* Холодные напитки */
+    { id: 'h1', cat:'cat1', sub:'Холодные напитки', name:'Айс Латте', sizes:{ m:260 } },
+    { id: 'h2', cat:'cat1', sub:'Холодные напитки', name:'Айс матча Латте', sizes:{ m:260 } },
+    { id: 'h3', cat:'cat1', sub:'Холодные напитки', name:'Эспрессо тоник', sizes:{ m:260 } },
+    { id: 'h4', cat:'cat1', sub:'Холодные напитки', name:'Матча-тоник', sizes:{ m:260 } },
+    { id: 'h5', cat:'cat1', sub:'Холодные напитки', name:'Бамбл Апельсин', sizes:{ m:310 } },
+    { id: 'h6', cat:'cat1', sub:'Холодные напитки', name:'Бамбл Вишня', sizes:{ m:310 } },
+    { id: 'h7', cat:'cat1', sub:'Холодные напитки', name:'Фраппе', sizes:{ m:320 } },
+    /* Горячее */
+    { id: 'g1', cat:'cat1', sub:'Горячее', name:'Чай', sizes:{ s:160, m:180 } },
+    { id: 'g2', cat:'cat1', sub:'Горячее', name:'Горячий шоколад', sizes:{ s:190, m:240 } },
+    { id: 'g3', cat:'cat1', sub:'Горячее', name:'Какао', sizes:{ s:170, m:220 } },
+
+    /* ===== ЕДА — Фритюр ===== */
+    { id: 'f1', cat:'cat2', sub:'Фритюр', name:'Картошка фри', sizes:{ m:110, l:190 } },
+    { id: 'f2', cat:'cat2', sub:'Фритюр', name:'Наггетсы', sizes:{ s:150, m:200, l:250 }, sizeLabels:{ s:'6 шт', m:'9 шт', l:'12 шт' } },
+    { id: 'f3', cat:'cat2', sub:'Фритюр', name:'Стрипсы', sizes:{ s:200, m:280, l:350 }, sizeLabels:{ s:'3 шт', m:'5 шт', l:'7 шт' } },
+    { id: 'f4', cat:'cat2', sub:'Фритюр', name:'Сырные палочки', sizes:{ s:160, m:220, l:280 }, sizeLabels:{ s:'3 шт', m:'5 шт', l:'7 шт' } },
+    { id: 'f5', cat:'cat2', sub:'Фритюр', name:'Соус сырный', price: 30 },
+    { id: 'f6', cat:'cat2', sub:'Фритюр', name:'Соус Кетчуп', price: 30 },
+
+    /* ===== ДЕСЕРТЫ ===== */
+    { id: 'd1', cat:'cat3', name:'Пирожное картошка', price: 65 },
+    { id: 'd2', cat:'cat3', name:'Пончик', price: 75 },
+    { id: 'd3', cat:'cat3', name:'Орешек', price: 25 },
+    { id: 'd4', cat:'cat3', name:'Кейкпопс', price: 85 },
+    { id: 'd5', cat:'cat3', name:'Моти 1 шт', price: 180 },
+    { id: 'd6', cat:'cat3', name:'Моти 3 шт', price: 510 },
+    { id: 'd7', cat:'cat3', name:'Моти 5 шт', price: 825 },
+    { id: 'd8', cat:'cat3', name:'Моти 10 шт', price: 1500 },
+
+    /* ===== БАБЛ ЧАЙ ===== */
+    { id: 'b1', cat:'cat4', sub:'Вкусы', name:'Ежевика-Арбуз', sizes:{ s:210, m:270, l:320 } },
+    { id: 'b2', cat:'cat4', sub:'Вкусы', name:'Сакура-Мята', sizes:{ s:210, m:270, l:320 } },
+    { id: 'b3', cat:'cat4', sub:'Вкусы', name:'Маракуйя-Апельсин', sizes:{ s:210, m:270, l:320 } },
+    { id: 'b4', cat:'cat4', sub:'Вкусы', name:'Киви-Лайм', sizes:{ s:210, m:270, l:320 } },
+    { id: 'b5', cat:'cat4', sub:'Вкусы', name:'Арбуз-Вишня-Смородина', sizes:{ s:210, m:270, l:320 } },
+    { id: 'b6', cat:'cat4', sub:'Вкусы', name:'Клубника-Сакура', sizes:{ s:210, m:270, l:320 } },
+    { id: 'b7', cat:'cat4', sub:'Вкусы', name:'Роза-Персик', sizes:{ s:210, m:270, l:320 } },
+    { id: 'b8', cat:'cat4', sub:'Вкусы', name:'Роза-Клубника-Мята', sizes:{ s:210, m:270, l:320 } },
+
+    /* ===== БАБЛ-ЛИМОНАД ===== */
+    { id: 'bl1', cat:'cat5', sub:'Вкусы', name:'Арбуз+Мята+Ежевика', sizes:{ s:210, m:230, l:270 } },
+    { id: 'bl2', cat:'cat5', sub:'Вкусы', name:'Клубника+Жвачка', sizes:{ s:210, m:230, l:270 } },
+    { id: 'bl3', cat:'cat5', sub:'Вкусы', name:'Вишня+Арбуз+Лимон', sizes:{ s:210, m:230, l:270 } },
+    { id: 'bl4', cat:'cat5', sub:'Вкусы', name:'Роза+Лимон', sizes:{ s:210, m:230, l:270 } },
+    { id: 'bl5', cat:'cat5', sub:'Вкусы', name:'Блю кюрасао+Лайм+Лимон', sizes:{ s:210, m:230, l:270 } },
+    { id: 'bl6', cat:'cat5', sub:'Вкусы', name:'Гранат+Вишня', sizes:{ s:210, m:230, l:270 } },
+    { id: 'bl7', cat:'cat5', sub:'Вкусы', name:'Ананас+Кокос', sizes:{ s:210, m:230, l:270 } },
+    { id: 'bl8', cat:'cat5', sub:'Вкусы', name:'Апельсин+Манго', sizes:{ s:210, m:230, l:270 } },
+
+    /* ===== БАБЛ-МОЛОЧНЫЙ ЧАЙ ===== */
+    { id: 'bm1', cat:'cat6', sub:'Вкусы', name:'Чёрный молочный чай', sizes:{ s:240, m:290, l:330 } },
+    { id: 'bm2', cat:'cat6', sub:'Вкусы', name:'Зелёный молочный чай', sizes:{ s:240, m:290, l:330 } },
+
+    /* ===== БАБЛ-МАТЧА ===== */
+    { id: 'bma1', cat:'cat7', sub:'Вкусы', name:'Фиолетовая матча', sizes:{ s:290, m:310, l:350 } },
+    { id: 'bma2', cat:'cat7', sub:'Вкусы', name:'Синяя матча', sizes:{ s:290, m:310, l:350 } },
+    { id: 'bma3', cat:'cat7', sub:'Вкусы', name:'Зелёная матча', sizes:{ s:290, m:310, l:350 } },
+
+    /* ===== ГОНКОНГСКИЕ ВАФЛИ ===== */
+    { id: 'gv1', cat:'cat8', name:'Мороженое + топпинг', price: 200 },
+    { id: 'gv2', cat:'cat8', name:'Мороженое + клубника', price: 240 },
+    { id: 'gv3', cat:'cat8', name:'Мороженое + банан', price: 250 },
+    { id: 'gv4', cat:'cat8', name:'Ветчина + сыр', price: 220 },
+    { id: 'gv5', cat:'cat8', name:'Обычная вафля', price: 150 },
+
+    /* ===== МОЛОЧНЫЕ КОКТЕЙЛИ ===== */
+    { id: 'mk1', cat:'cat9', sub:'Вкусы', name:'Клубника+Банан', sizes:{ s:160, m:200, l:250 } },
+    { id: 'mk2', cat:'cat9', sub:'Вкусы', name:'Голубое небо+Ваниль', sizes:{ s:160, m:200, l:250 } },
+    { id: 'mk3', cat:'cat9', sub:'Вкусы', name:'Ваниль', sizes:{ s:160, m:200, l:250 } },
+    { id: 'mk4', cat:'cat9', sub:'Вкусы', name:'Карамель+Ваниль', sizes:{ s:160, m:200, l:250 } },
+    { id: 'mk5', cat:'cat9', sub:'Вкусы', name:'Карамель+Шоколад', sizes:{ s:160, m:200, l:250 } },
+    { id: 'mk6', cat:'cat9', sub:'Вкусы', name:'Вишня+Малина', sizes:{ s:160, m:200, l:250 } },
+    { id: 'mk7', cat:'cat9', sub:'Вкусы', name:'Шоколад', sizes:{ s:160, m:200, l:250 } },
+    { id: 'mk8', cat:'cat9', sub:'Вкусы', name:'Голубое небо+Кокос', sizes:{ s:160, m:200, l:250 } },
+  ]
+};
+
+/* ---- Addons config ---- */
+const COFFEE_ADDONS = [
+  { id: 'syrup', name: 'Сироп', price: 30 },
+  { id: 'marshmallow', name: 'Маршмелоу', price: 30 },
+  { id: 'cream', name: 'Взбитые сливки', price: 45 },
+];
+
+const MILKSHAKE_ADDONS = [
+  { id: 'juiceballs', name: 'Джус-боллы', price: 50 },
+];
+
+const WAFFLE_ADDONS = [
+  { id: 'cream2', name: 'Взбитые сливки', price: 45 },
+  { id: 'mm', name: 'M&M', price: 35 },
+  { id: 'jellybelly', name: 'JellyBelly', price: 35 },
+  { id: 'jellybelly_triangle', name: 'JellyBelly треугольник', price: 35 },
+  { id: 'choco_sticks', name: 'Шоколадные палочки', price: 40 },
+  { id: 'oreo', name: 'Орео', price: 40 },
+  { id: 'marshmallow2', name: 'Маршмеллоу', price: 40 },
+];
+
+/* ---- State ---- */
+const LS_KEY = 'local_pos_cart_v2';
+const HISTORY_KEY = 'local_pos_history_v1';
+let cart = loadCart() || {};
+let orderHistory = loadHistory() || [];
+let activeCat = DATA.categories[0].id;
+let activeSub = '';
+
+/* ---- DOM refs ---- */
+const catsEl = document.getElementById('categories');
+const subheaderEl = document.getElementById('subheader');
+const itemsEl = document.getElementById('items');
+const cartListEl = document.getElementById('cart-list');
+const totalEl = document.getElementById('total');
+const cartCountEl = document.getElementById('cart-count');
+const clearBtn = document.getElementById('clear-cart');
+const saveJsonBtn = document.getElementById('save-json');
+const loadJsonBtn = document.getElementById('load-json');
+const fileInput = document.getElementById('file-input');
+const doneBtn = document.getElementById('done-btn');
+const historyToggle = document.getElementById('history-toggle');
+const historyList = document.getElementById('history-list');
+
+/* ---- Init ---- */
+renderCategories();
+renderItems();
+renderCart();
+renderHistory();
+
+/* ---- Render categories ---- */
+function renderCategories(){
+  catsEl.innerHTML = '';
+  DATA.categories.forEach(c=>{
+    const b = document.createElement('button');
+    b.className = 'cat-btn' + (c.id===activeCat ? ' active' : '');
+    b.textContent = c.name;
+    b.onclick = ()=>{ activeCat = c.id; activeSub = ''; renderCategories(); renderItems(); };
+    catsEl.appendChild(b);
+  });
+}
+
+/* ---- Render items ---- */
+function renderItems(){
+  itemsEl.innerHTML = '';
+  const list = DATA.items.filter(it=>it.cat===activeCat);
+  const subs = [...new Set(list.map(i=>i.sub || ''))].filter(s=>s!=='');
+  let itemsToRender;
+  if(subs.length>0){
+    if(!subs.includes(activeSub)) activeSub = subs[0];
+    subheaderEl.innerHTML = '';
+    subs.forEach(s=>{
+      const b = document.createElement('button');
+      b.className = 'cat-btn' + (s===activeSub ? ' active' : '');
+      b.style.flex = '0 0 auto';
+      b.textContent = s;
+      b.onclick = ()=>{ activeSub = s; renderItems(); };
+      subheaderEl.appendChild(b);
+    });
+    itemsToRender = list.filter(i=>i.sub === activeSub);
+  } else {
+    subheaderEl.innerHTML = '';
+    itemsToRender = list;
+  }
+
+  itemsToRender.forEach(it=>{
+    const div = document.createElement('div');
+    div.className = 'item';
+    const sizes = it.sizes ? it.sizes : (it.price ? { m: it.price } : {});
+    const sizeKeys = Object.keys(sizes);
+    const firstSize = sizeKeys[0];
+    const nameHtml = `<div class="name">${escapeHtml(it.name)}</div>`;
+    const priceHtml = `<div class="price" data-base-price="${sizes[firstSize] || it.price || 0}">${formatPrice(sizes[firstSize] || it.price || 0)}</div>`;
+
+    let sizesHtml = '';
+    if(it.sizes){
+      sizesHtml = '<div class="sizes">';
+      ['s','m','l','xl'].forEach(sz=>{
+        if(it.sizes[sz] !== undefined){
+          const label = (it.sizeLabels && it.sizeLabels[sz]) ? it.sizeLabels[sz] : sz.toUpperCase();
+          sizesHtml += `<button class="size-btn${sz===firstSize ? ' active' : ''}" data-size="${sz}" data-price="${it.sizes[sz]}">${label}</button>`;
+        }
+      });
+      sizesHtml += '</div>';
+    }
+
+    const addBtn = `<button class="add-btn" data-id="${it.id}" data-default-size="${firstSize || ''}">Добавить</button>`;
+    div.innerHTML = nameHtml + priceHtml + sizesHtml + addBtn;
+    itemsEl.appendChild(div);
+
+    div.querySelectorAll('.size-btn').forEach(btn=>{
+      btn.addEventListener('click', (e)=>{
+        e.stopPropagation();
+        div.querySelectorAll('.size-btn').forEach(b=>b.classList.remove('active'));
+        btn.classList.add('active');
+        const price = Number(btn.dataset.price);
+        div.querySelector('.price').textContent = formatPrice(price);
+        div.querySelector('.add-btn').dataset.defaultSize = btn.dataset.size;
+      });
+    });
+
+    div.querySelector('.add-btn').addEventListener('click', (e)=>{
+      const id = e.currentTarget.dataset.id;
+      const size = it.sizes ? (e.currentTarget.dataset.defaultSize || '') : '';
+      let price = 0;
+      if(it.sizes && size && it.sizes[size]!==undefined) price = it.sizes[size];
+      else if(it.price) price = it.price;
+
+      if(it.cat === 'cat1'){
+        showAddonsModal(it, size, price, COFFEE_ADDONS);
+      } else if(it.cat === 'cat9'){
+        showAddonsModal(it, size, price, MILKSHAKE_ADDONS);
+      } else if(it.cat === 'cat8'){
+        showAddonsModal(it, size, price, WAFFLE_ADDONS);
+      } else {
+        addToCart(it, size, price, []);
+      }
+    });
+  });
+}
+
+/* ---- Addons Modal ---- */
+function showAddonsModal(item, size, basePrice, addonsList){
+  const old = document.querySelector('.modal-overlay');
+  if(old) old.remove();
+
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+
+  let checkboxesHtml = '';
+  addonsList.forEach(a=>{
+    checkboxesHtml += `
+      <label>
+        <input type="checkbox" value="${a.id}" data-addon-price="${a.price}">
+        <span>${escapeHtml(a.name)}</span>
+        <span class="addon-price">+${formatPrice(a.price)}</span>
+      </label>`;
+  });
+
+  overlay.innerHTML = `
+    <div class="modal">
+      <h3>Добавки к «${escapeHtml(item.name)}»</h3>
+      <div id="addons-list">${checkboxesHtml}</div>
+      <div class="modal-actions">
+        <button class="btn-skip" id="modal-skip">Пропустить</button>
+        <button class="btn-confirm" id="modal-confirm">Добавить</button>
+      </div>
+    </div>`;
+
+  document.body.appendChild(overlay);
+
+  overlay.addEventListener('click', (e)=>{
+    if(e.target === overlay) overlay.remove();
+  });
+
+  overlay.querySelector('#modal-skip').addEventListener('click', ()=>{
+    overlay.remove();
+    addToCart(item, size, basePrice, []);
+  });
+
+  overlay.querySelector('#modal-confirm').addEventListener('click', ()=>{
+    const checked = overlay.querySelectorAll('#addons-list input:checked');
+    const selectedAddons = [];
+    checked.forEach(cb=>{
+      selectedAddons.push({
+        id: cb.value,
+        name: cb.parentElement.querySelector('span').textContent,
+        price: Number(cb.dataset.addonPrice)
+      });
+    });
+    overlay.remove();
+    addToCart(item, size, basePrice, selectedAddons);
+  });
+}
+
+/* ---- Add to cart ---- */
+function addToCart(item, size, basePrice, addons){
+  const addonTotal = addons.reduce((s,a)=>s+a.price,0);
+  const totalPrice = basePrice + addonTotal;
+  const addonKey = addons.map(a=>a.id).sort().join(',');
+  const sizePart = size ? size : '';
+  const key = item.id + '|' + sizePart + (addonKey ? '|' + addonKey : '');
+
+  if(!cart[key]){
+    cart[key] = {
+      id: item.id,
+      name: item.name,
+      size: size || null,
+      price: totalPrice,
+      qty: 1,
+      addons: addons,
+      basePrice: basePrice
+    };
+  } else {
+    cart[key].qty += 1;
+  }
+  saveCart();
+  renderCart();
+}
+
+/* ---- Cart rendering ---- */
+function renderCart(){
+  cartListEl.innerHTML = '';
+  const keys = Object.keys(cart);
+  keys.forEach(k=>{
+    const p = cart[k];
+    const addonNames = p.addons && p.addons.length > 0
+      ? p.addons.map(a=>a.name).join(', ')
+      : '';
+
+    const row = document.createElement('div');
+    row.className = 'cart-row';
+    row.innerHTML = `
+      <div style="flex:1">
+        <div style="font-weight:700">${escapeHtml(p.name)} ${p.size ? '('+p.size.toUpperCase()+')' : ''}</div>
+        ${addonNames ? `<div style="font-size:0.85rem;color:#888">+ ${escapeHtml(addonNames)}</div>` : ''}
+        <small>${formatPrice(p.price)} × ${p.qty} = ${formatPrice(p.price * p.qty)}</small>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+        <div class="qty">
+          <button data-action="dec" data-key="${k}">−</button>
+          <div style="min-width:28px;text-align:center">${p.qty}</div>
+          <button data-action="inc" data-key="${k}">+</button>
+        </div>
+        <button style="background:transparent;border:0;color:#c33;cursor:pointer" data-action="rm" data-key="${k}">Удалить</button>
+      </div>
+    `;
+    cartListEl.appendChild(row);
+  });
+
+  cartListEl.querySelectorAll('button[data-action]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const act = btn.dataset.action;
+      const key = btn.dataset.key;
+      if(act==='inc') changeQty(key, 1);
+      if(act==='dec') changeQty(key, -1);
+      if(act==='rm') removeItem(key);
+    });
+  });
+
+  updateSummary();
+}
+
+/* ---- Cart operations ---- */
+function changeQty(key, delta){
+  if(!cart[key]) return;
+  cart[key].qty += delta;
+  if(cart[key].qty <= 0) delete cart[key];
+  saveCart();
+  renderCart();
+}
+
+function removeItem(key){
+  delete cart[key];
+  saveCart();
+  renderCart();
+}
+
+function updateSummary(){
+  const entries = Object.values(cart);
+  const total = entries.reduce((s,it)=>s + it.price * it.qty, 0);
+  totalEl.textContent = 'Итого: ' + formatPrice(total);
+  const count = entries.reduce((s,it)=>s + it.qty, 0);
+  cartCountEl.textContent = count + (count===1 ? ' позиция' : ' позиций');
+}
+
+function saveCart(){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(cart)); }catch(e){ console.error(e); }
+}
+
+function loadCart(){
+  try{ const v = localStorage.getItem(LS_KEY); return v ? JSON.parse(v) : null; }catch(e){ console.error(e); return null; }
+}
+
+function clearCart(){
+  cart = {};
+  saveCart();
+  renderCart();
+}
+
+/* ---- Order History ---- */
+function addToHistory(){
+  if(Object.keys(cart).length === 0) return;
+  
+  const orderNum = orderHistory.length + 1;
+  const now = new Date();
+  const timeStr = now.toLocaleString('ru-RU');
+  
+  const items = Object.values(cart).map(p=>{
+    let desc = p.name;
+    if(p.size) desc += ' (' + p.size.toUpperCase() + ')';
+    if(p.addons && p.addons.length > 0){
+      desc += ' + ' + p.addons.map(a=>a.name).join(', ');
+    }
+    desc += ' ×' + p.qty;
+    return desc;
+  });
+  
+  const total = Object.values(cart).reduce((s,it)=>s + it.price * it.qty, 0);
+  
+  orderHistory.push({
+    num: orderNum,
+    time: timeStr,
+    items: items,
+    total: total
+  });
+  
+  saveHistory();
+  renderHistory();
+}
+
+function renderHistory(){
+  historyList.innerHTML = '';
+  if(orderHistory.length === 0){
+    historyList.innerHTML = '<div class="small" style="padding:12px;text-align:center">История пуста</div>';
+    return;
+  }
+  
+  // Показываем последние 20 заказов (сначала новые)
+  const recent = [...orderHistory].reverse().slice(0, 20);
+  
+  recent.forEach(order=>{
+    const div = document.createElement('div');
+    div.className = 'history-item';
+    div.innerHTML = `
+      <div class="order-num">Заказ #${order.num}</div>
+      <div class="order-time">${order.time}</div>
+      <div class="order-items">${order.items.map(i=>escapeHtml(i)).join('<br>')}</div>
+      <div class="order-total">${formatPrice(order.total)}</div>
+    `;
+    historyList.appendChild(div);
+  });
+}
+
+function saveHistory(){
+  try{ localStorage.setItem(HISTORY_KEY, JSON.stringify(orderHistory)); }catch(e){ console.error(e); }
+}
+
+function loadHistory(){
+  try{ const v = localStorage.getItem(HISTORY_KEY); return v ? JSON.parse(v) : null; }catch(e){ console.error(e); return null; }
+}
+
+/* ---- Done action ---- */
+function doneAction(){
+  if(Object.keys(cart).length === 0) return;
+  addToHistory();
+  clearCart();
+  activeCat = DATA.categories[0].id;
+  activeSub = '';
+  renderCategories();
+  renderItems();
+}
+
+/* ---- Utils ---- */
+function formatPrice(n){ return Number(n).toFixed(0) + ' ₽'; }
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]); }
+
+/* ---- Controls ---- */
+clearBtn.onclick = ()=>{ if(confirm('Очистить корзину?')) clearCart(); };
+saveJsonBtn.onclick = ()=>{
+  const data = { cart, history: orderHistory, date: new Date().toISOString() };
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'cart.json';
+  document.body.appendChild(a); a.click();
+  a.remove(); URL.revokeObjectURL(url);
+};
+loadJsonBtn.onclick = ()=> fileInput.click();
+fileInput.onchange = (e)=>{
+  const f = e.target.files[0];
+  if(!f) return;
+  const r = new FileReader();
+  r.onload = ()=> {
+    try{
+      const parsed = JSON.parse(r.result);
+      if(parsed && parsed.cart) { cart = parsed.cart; saveCart(); renderCart(); }
+      if(parsed && parsed.history) { orderHistory = parsed.history; saveHistory(); renderHistory(); }
+      alert('Данные загружены');
+    }catch(err){ alert('Ошибка парсинга'); }
+  };
+  r.readAsText(f);
+};
+doneBtn.onclick = ()=> {
+  if(Object.keys(cart).length === 0){
+    alert('Корзина пуста');
+  } else {
+    if(confirm('Завершить заказ?')){
+      doneAction();
+      alert('Заказ #' + orderHistory.length + ' завершён!');
+    }
+  }
+};
+
+historyToggle.onclick = ()=>{
+  const isVisible = historyList.style.display !== 'none';
+  historyList.style.display = isVisible ? 'none' : 'block';
+  historyToggle.textContent = isVisible ? '📋 История заказов ▾' : '📋 История заказов ▴';
+};
+
+document.addEventListener('keydown', (e)=>{
+  if(e.key==='Escape') {
+    const modal = document.querySelector('.modal-overlay');
+    if(modal) { modal.remove(); return; }
+    activeCat = DATA.categories[0].id;
+    activeSub = '';
+    renderCategories();
+    renderItems();
+  }
+});
+</script>
+</body>
+</html>
